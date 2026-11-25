@@ -1,53 +1,75 @@
-/* Real browser checks for layout, motion, assets and screening copy. */
-const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert/strict');
+/* UI-only checks: simulated screens are not inference or medical validation. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 let pw;try{pw=require('playwright');}catch{pw=require(path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));}
-const BASE=process.env.BASE_URL||'https://localhost:8443',OUT=path.resolve(__dirname,'../test-results');
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const BASE=process.env.BASE_URL||'http://localhost:8765',OUT=path.resolve(__dirname,'../test-results');
+fs.mkdirSync(OUT,{recursive:true});
+
 (async()=>{
- const browser=await pw.chromium.launch({channel:'chrome',headless:true});const checks=[];
+ const browser=await pw.chromium.launch({channel:'chrome',headless:true});
  try{
-  for(const width of [1440,768,375]){
-   const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:1000}});
-   const page=await ctx.newPage(),errors=[],failed=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.status()>=400)failed.push(r.url());});
-   await page.goto(BASE);await page.evaluate(()=>document.fonts.ready);await wait(1400);
-   assert.equal(await page.title(),'TBCatch — Initial TB screening');
-   assert.equal(await page.locator('html').getAttribute('lang'),'en');
-   assert.equal(await page.getByText(/Ready when you are|At your pace|A calmer first step/i).count(),0);
-   assert.equal(await page.locator('.nav__logo svg.brand-spark').count(),1);
-   assert.equal(await page.locator('.footer-brand svg.brand-spark').count(),1);
-   assert(!(await page.locator('body').innerText()).includes('\u2733'));
-   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   await page.screenshot({path:path.join(OUT,`tbcatch-${width}-hero.png`)});
-   const before=await page.locator('.hero__dome').evaluate(el=>getComputedStyle(el).clipPath);
-   await page.evaluate(()=>window.lenis.scrollTo(document.getElementById('hero').offsetHeight-80,{immediate:true}));await wait(900);
-   const after=await page.locator('.hero__dome').evaluate(el=>getComputedStyle(el).clipPath);assert.notEqual(before,after);
-   await page.evaluate(()=>window.lenis.scrollTo(document.getElementById('manifesto'),{immediate:true}));await wait(900);
-   assert(Number(await page.locator('.manifesto__inner').evaluate(el=>getComputedStyle(el).opacity))>.9);
-   await page.screenshot({path:path.join(OUT,`tbcatch-${width}-manifesto.png`)});
-   await page.evaluate(()=>{const t=ScrollTrigger.getById('week');window.lenis.scrollTo(t?t.end-10:document.getElementById('week').offsetTop+220,{immediate:true});});await wait(1200);
-   await page.screenshot({path:path.join(OUT,`tbcatch-${width}-steps.png`)});
-   if(width===375){
-    await page.locator('#menu-toggle').click();assert(await page.locator('#mobile-menu').isVisible());await page.keyboard.press('Escape');assert(!(await page.locator('#mobile-menu').isVisible()));
-    await page.locator('#menu-toggle').click();await page.locator('#mobile-menu a[href="#check"]').click();assert(!(await page.locator('#mobile-menu').isVisible()));
-   }else await page.locator('.nav__cta').click();
-   await wait(1400);assert(await page.locator('#check-title').evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.top<innerHeight;}));
-   await page.screenshot({path:path.join(OUT,`tbcatch-${width}-check.png`)});
-   assert(await page.locator('#start-pulse').isVisible());assert(await page.locator('#analyze-button').isDisabled());
-   const images=await page.locator('img').evaluateAll(imgs=>imgs.map(i=>({src:i.getAttribute('src'),ok:i.complete&&i.naturalWidth>0})));
-   assert(images.every(i=>i.ok&&i.src.endsWith('-cartoon.webp')),JSON.stringify(images));
-   assert.equal(images.length,5);assert.equal(new Set(images.map(i=>i.src)).size,5);
-   const animations=await page.locator('.illustration img').evaluateAll(imgs=>imgs.map(i=>getComputedStyle(i).animationName));assert.equal(new Set(animations).size,5,JSON.stringify(animations));
-   assert.match(await page.locator('.grip-instruction figcaption').innerText(),/index finger behind the phone/);
-   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
-   checks.push({width,passed:true,distinct_cartoon_assets:5,distinct_animations:5,svg_brand_mark:true,informative_copy:true,hero_dome_motion:true,manifesto_reveal:true,clear_primary_path:true,no_console_errors:true});await ctx.close();
+  for(const width of [320,390,768,1440]){
+   const context=await browser.newContext({viewport:{width,height:844},acceptDownloads:true});
+   const page=await context.newPage(),errors=[];let predictions=0;
+   page.on('pageerror',e=>errors.push(e.message));
+   page.on('request',r=>{if(r.url().endsWith('/api/analyze'))predictions++;});
+   await page.goto(BASE);await page.evaluate(()=>document.fonts.ready);
+   assert.equal(await page.title(),'TBCatch: Dengarkan batukmu');
+   assert.equal(await page.locator('html').getAttribute('lang'),'id');
+   assert.equal((await context.request.get(BASE+'/api/demo')).status(),503);
+   async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Overflow at ${width}px`);}
+   await fits();await page.screenshot({path:path.join(OUT,`preview-${width}-home.png`)});
+   await page.locator('#about details').first().locator('summary').click();
+   assert(await page.locator('#about details').first().evaluate(e=>e.open));
+   await page.keyboard.press('Tab');
+   await page.locator('.hero-foot a[href="#check"]').click();
+   await page.locator('#preview-tools').waitFor({state:'visible'});
+   assert(await page.locator('#landing').isHidden());await fits();
+   await page.locator('#preview-tools summary').click();
+   await page.locator('[data-preview="permission"]').click();
+   assert.match(await page.locator('#pulse-error').innerText(),/izin kamera ditolak/);
+   await page.locator('[data-preview="weak"]').click();
+   assert.match(await page.locator('#pulse-error').innerText(),/belum stabil/);
+   await page.locator('[data-preview="empty"]').click();
+   assert(await page.locator('#analyze-button').isDisabled());
+   await page.locator('[data-preview="audio"]').click();
+   await page.locator('#analyze-button').click();
+   assert(await page.locator('#questionnaire-panel').isVisible());await fits();
+   await page.locator('#age').fill('');
+   await page.locator('#questionnaire-button').click();
+   assert(await page.locator('#questionnaire-panel').isVisible());
+   await page.locator('#age').fill('42');
+   await page.locator('input[name="tb_prior"][value="1"]').check();
+   assert(await page.locator('#prior-types').isVisible());
+   await page.locator('input[name="tb_prior_Unknown"]').check();
+   await page.locator('input[name="tb_prior_Pul"]').check();
+   assert(!(await page.locator('input[name="tb_prior_Unknown"]').isChecked()));
+   await page.locator('[data-step="audio"]').click();
+   await page.locator('#analyze-button').click();
+   assert.equal(await page.locator('#age').inputValue(),'42');
+   await page.screenshot({path:path.join(OUT,`preview-${width}-form.png`)});
+   await page.locator('#questionnaire-button').click();
+   await page.locator('#result-panel').waitFor({state:'visible'});
+   assert.match(await page.locator('#result-tag').innerText(),/FIKTIF/);
+   assert.match(await page.locator('.next-step').innerText(),/dokter\/Puskesmas/);
+   await fits();await page.screenshot({path:path.join(OUT,`preview-${width}-result.png`)});
+   await page.locator('[data-preview="negative"]').click();
+   assert.match(await page.locator('.result-box').innerText(),/Skrining negatif/);
+   assert.match(await page.locator('.next-step').innerText(),/dokter\/Puskesmas/);
+   const download=page.waitForEvent('download');await page.locator('#download-result').click();
+   assert.match((await download).suggestedFilename(),/SIMULASI/);
+   await page.locator('#exit-simulation').click();
+   assert(await page.locator('#simulation-banner').isHidden());
+   assert.equal(await page.locator('#bpm').innerText(),'—');
+   assert.equal(await page.locator('#height-unknown').isChecked(),false);
+   assert.equal(predictions,0,'UI-only preview must never call the model API');
+   assert.deepEqual(errors,[]);
+   await context.close();
   }
-  const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:375,height:812},reducedMotion:'reduce'});const page=await ctx.newPage();await page.goto(BASE);await wait(500);
-  assert.equal(await page.evaluate(()=>ScrollTrigger.getAll().length),0);
-  assert.equal(await page.locator('.manifesto__inner').evaluate(el=>getComputedStyle(el).opacity),'1');
-  assert.equal(await page.locator('.week__title').first().evaluate(el=>getComputedStyle(el).opacity),'1');
-  assert((await page.locator('.illustration img').evaluateAll(imgs=>imgs.map(i=>getComputedStyle(i).animationName))).every(n=>n==='none'));
-  await page.locator('.nav__cta').click();await wait(100);assert(await page.locator('#check-title').evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.top<innerHeight;}));
-  checks.push({reduced_motion:true,passed:true,content_visible:true});await ctx.close();
-  fs.writeFileSync(path.join(OUT,'design-results.json'),JSON.stringify({checks},null,2));console.log(JSON.stringify(checks,null,2));
+  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const page=await context.newPage();await page.goto(BASE);
+  assert.equal(await page.locator('.panel').first().evaluate(e=>getComputedStyle(e).animationName),'none');
+  await page.locator('.hero-foot a[href="#check"]').click();
+  assert(await page.locator('#pulse-panel').isVisible());await context.close();
+  console.log('TEST DONE');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

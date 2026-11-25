@@ -1,10 +1,10 @@
-# Credits
+# Historical 8B template credits
 
-Third-party photos, fonts and libraries used by `index.html`.
+These credits belong to the upstream 8B softlife template. The current TBCatch page does not load its stock photos, GSAP, Lenis, Kalnia or Onest. See `THIRD_PARTY_NOTICES.md` for assets actually distributed in the current UI.
 
-## Photos (Unsplash License)
+## Historical photos (Unsplash License)
 
-Loaded from images.unsplash.com. Free to use under the [Unsplash License](https://unsplash.com/license); not covered by this template's MIT license.
+The original template loaded these from images.unsplash.com under the [Unsplash License](https://unsplash.com/license). They are not bundled with this project.
 
 | # | Photo | Author | Used in |
 |---|---|---|---|

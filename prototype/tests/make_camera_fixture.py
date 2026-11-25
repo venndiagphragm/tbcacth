@@ -1,7 +1,8 @@
 """Synthetic 72 BPM camera input for Playwright; not real-person validation."""
 from pathlib import Path
 import math
-p=Path(__file__).parent/'synthetic-72bpm.y4m'
+p=Path(__file__).parents[1]/'test-results'/'synthetic-72bpm.y4m'
+p.parent.mkdir(parents=True,exist_ok=True)
 with p.open('wb') as f:
     f.write(b'YUV4MPEG2 W64 H64 F30:1 Ip A1:1 C420jpeg\n')
     for i in range(45*30):

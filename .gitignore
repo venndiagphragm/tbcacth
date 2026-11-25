@@ -49,6 +49,4 @@
 /research/heart_rate_resources/vendor/
 /prototype/demo.json
 /prototype/models/*
-!/prototype/models/manifest.json
-!/prototype/models/app_threshold_audit.json
 /prototype/test-results/

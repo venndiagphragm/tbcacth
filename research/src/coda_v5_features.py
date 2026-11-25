@@ -57,11 +57,14 @@ def encode_clinical(participants):
     return t
 
 
-def verify_assets(package):
+def verify_assets(package,required=None):
     package=Path(package)
     record=json.loads((package/'assets_v5.json').read_text())
+    expected=set(required) if required is not None else {a['path'] for a in record['assets']}
+    if not expected.issubset({a['path'] for a in record['assets']}):raise ValueError('Unlisted required asset')
     for a in record['assets']:
-        if cr.sha256(package/a['path'])!=a['sha256']:raise ValueError('Asset checksum mismatch: '+a['path'])
+        if a['path'] in expected and cr.sha256(package/a['path'])!=a['sha256']:
+            raise ValueError('Asset checksum mismatch: '+a['path'])
     return record
 
 

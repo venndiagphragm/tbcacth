@@ -7,26 +7,22 @@ import pandas as pd
 ROOT=Path(__file__).resolve().parents[1]
 PACKAGE=ROOT/'research'
 sys.path.insert(0,str(PACKAGE))
-from src import coda_v5_models as models,coda_v5_features as features
+from src import coda_v5_models as models,coda_v5_features as features,coda_v6_models as full_models
 
-FIELDS=models.MOBILE
-# App-only operating point: next distinct calibration score above 0.131868.
-# shortcut: calibration observations are not phone-app validation; validate prospectively before deployment.
-APP_THRESHOLD=2/11
+FIELDS=models.CLINICAL
 
-def screening_category(score):
-    return 'research_screening_positive' if score>=APP_THRESHOLD else 'research_screening_negative'
+def screening_category(score,threshold):
+    return 'research_screening_positive' if score>=threshold else 'research_screening_negative'
 
 def screening_guidance(flagged):
     return dict(
-        heading='Initial screening, not a diagnosis',
-        limitation='TBCatch is an investigational research prototype. A positive result does not confirm TB, and a negative result cannot rule out TB.',
-        next_step=('Contact a clinic or Puskesmas for a clinical assessment and discuss further TB testing.' if flagged else
-                   'Seek a clinical assessment if your cough persists, symptoms worsen, or you have been in close contact with someone with TB, even with this negative screening result.'),
-        testing='A more definite assessment requires a healthcare professional and appropriate tests, which may include a sputum rapid molecular test and chest imaging.',
-        symptoms='Persistent cough, fever, night sweats, or unexplained weight loss should be assessed regardless of this score.',
+        heading='Skrining riset, bukan diagnosis',
+        limitation='Hasil positif tidak memastikan TB. Hasil negatif tidak menyingkirkan TB. Pemotongan audio berbasis energi dan pengukuran telepon belum tervalidasi setara dengan data pelatihan.',
+        next_step='Konsultasi ke dokter/Puskesmas dianjurkan, terlepas dari hasil skrining.',
+        testing='Tenaga kesehatan dapat menentukan pemeriksaan lebih lanjut, termasuk tes molekuler dahak bila sesuai.',
+        symptoms='Batuk menetap, demam, keringat malam, atau penurunan berat badan perlu diperiksa tanpa bergantung pada skor.',
         source_url='https://www.who.int/news-room/questions-and-answers/item/systematic-screening-for-tb',
-        source_label='WHO: TB screening and further testing')
+        source_label='WHO: skrining TB dan pemeriksaan lanjutan')
 
 def read_wav(encoded):
     if not isinstance(encoded,str) or len(encoded)>8_000_000:raise ValueError('Audio exceeds the size limit. Use a recording up to 30 seconds.')
@@ -79,90 +75,109 @@ def validate_pulse(pulse):
     return float(bpm),source
 
 def validate_clinical(values):
-    if not isinstance(values,dict) or set(values)!=set(FIELDS):raise ValueError('Please answer all nine questions.')
+    if not isinstance(values,dict) or set(values)!=set(FIELDS):raise ValueError('Lengkapi semua isian kesehatan.')
     result={}
     for name in FIELDS:
         value=values[name]
-        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError('Your answers are incomplete or contain an invalid number.')
-        if name=='age':valid=18<=value<=100
-        elif name=='reported_cough_dur':valid=0<=value<=3650
-        else:valid=value in [0,1]
-        if not valid:raise ValueError('Check your age, cough duration, and answers.')
+        if value is None and name in {'height','weight','temperature'}:
+            result[name]=np.nan;continue
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):
+            raise ValueError('Isian kesehatan harus berupa angka terukur atau pilihan tidak tahu.')
+        if name=='age':valid=18<=value<=100 and float(value).is_integer()
+        elif name=='reported_cough_dur':valid=0<=value<=3650 and float(value).is_integer()
+        elif name=='height':valid=100<=value<=230
+        elif name=='weight':valid=25<=value<=250
+        elif name=='temperature':valid=34<=value<=42
+        else:valid=value in (0,1)
+        if not valid:raise ValueError('Periksa rentang umur, hasil ukur, durasi batuk, dan pilihan jawaban.')
         result[name]=float(value)
+    kinds=[result[name] for name in ('tb_prior_Pul','tb_prior_Extrapul','tb_prior_Unknown')]
+    if (result['tb_prior']==0 and any(kinds)) or (result['tb_prior']==1 and
+        (not any(kinds) or (kinds[2] and (kinds[0] or kinds[1])))):
+        raise ValueError('Jenis TB sebelumnya tidak sesuai dengan jawaban riwayat TB.')
     return result
 
 class Predictor:
-    def __init__(self):
-        self.phase='Preparing the local model';self.error=None;self.ready=False
-        self.lock=threading.Lock();self.bundles={};self.net=None;self.cache={}
+    def __init__(self,bundle_dir=None):
+        self.phase='Menyiapkan model lokal';self.error=None;self.ready=False
+        self.lock=threading.Lock();self.bundle_dir=Path(bundle_dir) if bundle_dir else PACKAGE/'.local/models/active_full'
+        self.bundle=None;self.manifest=None;self.net=None;self.cache={}
 
-    def status(self):return dict(ready=self.ready,phase=self.phase,error=self.error,model='BEATs + CatBoost · lightweight V5 prototype',inference='CPU, one participant per prediction',clinical_validation=False)
+    def status(self):return dict(ready=self.ready,phase=self.phase,error=self.error,
+        model='BEATs + clinical CatBoost blend · fold-zero research',inference='CPU, satu peserta per prediksi',
+        clinical_validation=False)
 
     def initialize(self):
+        self.ready=False
         try:
-            import torch,joblib
-            from src import coda_research as cr
-            cr.seed_everything(42);torch.set_num_threads(4)
+            import joblib,torch
+            path=self.bundle_dir/'bundle.joblib'
+            manifest=json.loads((self.bundle_dir/'manifest.json').read_text(encoding='utf-8'))
+            expected=FIELDS+['heart_rate']
+            if (manifest.get('format')!=1 or manifest.get('candidate_id')!='full_blend_equal' or
+                manifest.get('selected_fold')!=0 or not isinstance(manifest.get('protocol_fingerprint'),str) or
+                len(manifest['protocol_fingerprint'])!=64 or
+                manifest.get('audio_inputs')!=['beats'] or manifest.get('clinical_fields')!=expected):
+                raise ValueError('Full model manifest contract mismatch.')
+            digest=hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest!=manifest.get('export_sha256') or digest!=(self.bundle_dir/'bundle.sha256').read_text().strip():
+                raise ValueError('Full model checksum mismatch.')
+            self.phase='Memeriksa kontrak model'
+            bundle=joblib.load(path)
+            candidate=bundle['candidate']
+            if (candidate.get('id')!='full_blend_equal' or candidate.get('audio')!=['beats'] or
+                candidate.get('clinical')!=expected or bundle['model']['candidate']!=candidate or
+                candidate.get('family')!='weighted_blend' or
+                not isinstance(bundle['thresholds'],dict) or
+                not all(isinstance(t,(int,float)) and math.isfinite(t) and 0<=t<=1 for t in bundle['thresholds'].values()) or
+                'sensitivity90' not in bundle['thresholds']):
+                raise ValueError('Full model bundle contract mismatch.')
             self.cfg=json.loads((Path(__file__).resolve().parent/'runtime_config.json').read_text())
-            self.cfg.update(package_root=str(PACKAGE),tabpfn_device='cpu',cpu_threads=4,require_cuda_for_full=False)
-            self.phase='Verifying model assets';features.verify_assets(PACKAGE)
-            self.phase='Loading the audio encoder';self.net=features.load_beats(self.cfg,'cpu')
-            path=Path(__file__).resolve().parent/'models/bundle.joblib'
-            manifest=json.loads(path.with_name('manifest.json').read_text())
-            if hashlib.sha256(path.read_bytes()).hexdigest()!=manifest['bundle_sha256']:raise RuntimeError('MVP model checksum mismatch.')
-            saved=joblib.load(path);self.cascade=saved['cascade'];self.bundles=saved['bundles']
-            for i,name in enumerate(['beats_hr','beats_mobile'],1):
-                self.phase=f'Checking model {i}/2'
-                t=self.table(np.zeros((1,768),np.float32),80,{k:35 if k=='age' else 14 if k=='reported_cough_dur' else 0 for k in FIELDS})
-                first=self.score(name,t);second=self.score(name,t)
-                if abs(first[0]-second[0])>1e-8:raise RuntimeError('Model predictions are inconsistent. Model activation stopped.')
-            self.phase='Local model ready';self.ready=True
-        except Exception as exc:
+            self.cfg.update(package_root=str(PACKAGE),cpu_threads=4)
+            torch.set_num_threads(4)
+            self.phase='Memeriksa aset BEATs';features.verify_assets(PACKAGE,{
+                'src/vendor_beats/BEATs.py','src/vendor_beats/backbone.py',
+                'src/vendor_beats/modules.py','src/vendor_beats/LICENSE',self.cfg['beats_checkpoint']})
+            self.phase='Memuat encoder audio';self.net=features.load_beats(self.cfg,'cpu')
+            self.bundle=bundle;self.manifest=manifest
+            self.phase='Model riset siap';self.error=None;self.ready=True
+        except Exception:
             import traceback
-            traceback.print_exc();self.error='Model could not load. Check the server terminal for details.';self.phase='Model unavailable'
+            traceback.print_exc();self.error='Model tidak tersedia. Periksa berkas privat dan terminal server.';self.phase='Model tidak tersedia'
 
     @staticmethod
     def table(bag,bpm,clinical):
-        row=dict(clinical,heart_rate=bpm,_bag_beats=bag)
-        return pd.DataFrame([row],index=['mvp_session'])
+        return pd.DataFrame([dict(clinical,heart_rate=bpm,_bag_beats=bag)],index=['mvp_session'])
 
-    def score(self,name,table):
-        assert len(table)==1
-        b=self.bundles[name];raw=float(models.predict_raw(b['model'],table,self.cfg)[0])
-        probability=float(np.clip(b['calibrator'].predict([raw])[0],0,1))
-        if not math.isfinite(probability):raise RuntimeError('Model returned an invalid score.')
-        return raw,probability
+    def score(self,table):
+        raw=float(full_models.predict_raw(self.bundle['model'],table)[0])
+        if not math.isfinite(raw):raise RuntimeError('Model returned an invalid raw score.')
+        probability=float(self.bundle['calibrator'].predict([raw])[0])
+        if not math.isfinite(probability):raise RuntimeError('Model returned an invalid calibrated score.')
+        return raw,float(np.clip(probability,0,1))
 
     def analyze(self,request):
-        if not self.ready:raise RuntimeError('The model is loading. Wait for the ready status above.')
+        if not self.ready:raise RuntimeError('Model tidak tersedia.')
+        if request.get('stage')!='questionnaire':raise ValueError('Tahap pemeriksaan tidak dikenal.')
+        clinical=validate_clinical(request.get('clinical'))
         bpm,source=validate_pulse(request.get('pulse'))
-        stage=request.get('stage')
-        if stage not in ['initial','questionnaire']:raise ValueError('Unknown screening stage.')
-        clinical=validate_clinical(request.get('clinical')) if stage=='questionnaire' else {}
-        encoded=request.get('audio')
-        x,sr=read_wav(encoded)
-        key=hashlib.sha256(encoded.encode()).hexdigest();started=time.perf_counter()
+        x,sr=read_wav(request.get('audio'))
+        started=time.perf_counter();digest=hashlib.sha256();digest.update(memoryview(x));digest.update(str(sr).encode());key=digest.hexdigest()
         if key in self.cache:bag,seconds,nclips=self.cache[key]
         else:
             clips,seconds=segment_audio(x,sr)
             bag=features.embed_batch(self.net,clips,self.cfg,'cpu');nclips=len(clips)
-            # Small in-memory cache only; audio and patient responses are never written to disk.
             if len(self.cache)>=4:self.cache.pop(next(iter(self.cache)))
             self.cache[key]=(bag,seconds,nclips)
-        name='beats_hr' if stage=='initial' else 'beats_mobile'
-        raw,p=self.score(name,self.table(bag,bpm,clinical))
-        cut=self.cascade['gate'] if stage=='initial' else APP_THRESHOLD
-        flagged=p>=cut
-        return dict(stage=stage,score=p,raw_score=raw,threshold=cut,above_threshold=flagged,
-            category='context_needed' if stage=='initial' else screening_category(p),
-            threshold_policy='initial_questionnaire_gate' if stage=='initial' else 'app_calibration_next_score',
-            original_calibration_threshold=self.cascade['stage2_cutoff'] if stage=='questionnaire' else None,
-            questionnaire_recommended=flagged if stage=='initial' else None,
-            title='Complete the health questionnaire' if stage=='initial' else ('Research screening positive' if flagged else 'Research screening negative'),
-            message=('Your cough and pulse have been analyzed. Add nine answers to see your full research screening result.' if stage=='initial' else
-                     'Your model score meets the app screening threshold. This does not confirm TB. Speak with a healthcare professional about your symptoms.' if flagged else
-                     'Your model score is below the app screening threshold. This cannot rule out TB. Persistent symptoms still need a healthcare assessment.'),
-            guidance=screening_guidance(flagged) if stage=='questionnaire' else None,
+        raw,score=self.score(self.table(bag,bpm,clinical))
+        threshold=float(self.bundle['thresholds']['sensitivity90']);flagged=score>=threshold
+        return dict(stage='questionnaire',score=score,raw_score=raw,threshold=threshold,above_threshold=flagged,
+            category=screening_category(score,threshold),threshold_policy='sensitivity90',
+            candidate='full_blend_equal',model_family='BEATs + clinical CatBoost blend',
+            model_version='full_blend_equal:fold0:'+self.manifest['protocol_fingerprint'][:12],
+            title='Skrining riset positif' if flagged else 'Skrining riset negatif',
+            message='Hasil ini bukan diagnosis. Konsultasi ke dokter/Puskesmas dianjurkan.',
+            guidance=screening_guidance(flagged),
             demo=source=='demo' or request.get('audio_source')=='demo',pulse_source=source,
             audio_seconds=round(seconds,2),audio_windows=nclips,elapsed_seconds=round(time.perf_counter()-started,2),
-            model=name,model_family='BEATs + CatBoost',candidate=self.bundles[name]['candidate']['id'],checkpoint='mvp_fixed_v5_candidates',inference='CPU pointwise',validated_for_clinical_use=False)
+            inference='CPU pointwise',validated_for_clinical_use=False)

@@ -2,24 +2,27 @@
 
 Research and a local mobile-web prototype for initial TB screening using cough audio, estimated pulse and reported symptoms. **Investigational research only; not a diagnosis or a validated clinical screening product.**
 
-The research compares frozen BEATs and paper-style audio features with clinical inputs, patient-disjoint nested cross-validation and XAI. The prototype uses fixed lightweight **BEATs + CatBoost** candidates. It does **not** deploy the research's selected TabPFN winner, and research scores must not be attributed to the app.
+The app uses the private fold-zero `full_blend_equal` export from `research/runs/full_audio_clinical_004`: BEATs audio embeddings, 15 clinical fields, measured pulse and a clinical CatBoost blend. This exploratory export is not a full-cohort fit or clinical validation; no cross-validation metric describes an individual app result.
 
 ## Structure
 
 ```text
-research/           V5 notebooks, frozen source/config, asset preparation and tests
-prototype/          Python server, inference, web UI, launcher and browser tests
+research/           Research code, frozen source/config and tests
+prototype/          Python server, inference, copied UI, launcher and browser checks
 data/               Local CODA audio, clinical metadata and audit outputs (ignored)
 .venv/              Existing local Python 3.11 environment (ignored)
-.local/             Private V5 return archive and cleanup records (ignored)
+research/.local/    Trusted private export (ignored)
 tools/              Repository readiness check
 ```
 
 Model weights, fitted bundles, participant-level records, datasets, notebook outputs, credentials, certificates, offline wheels and generated test evidence are excluded from Git. A clone contains code and UI assets; it does not contain a ready-trained medical model or permission to redistribute CODA data.
 
-## Run locally on this laptop
+## Run locally
+
+Restore the authorized `research/.local/models/active_full/{bundle.joblib,bundle.sha256,manifest.json}` and the pinned BEATs checkpoint before normal inference. The server checks both SHA-256 records before loading joblib and never falls back to V5. In a clean clone the UI works in preview mode, but inference remains unavailable.
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File .\prototype\start.ps1 -UiOnly
 powershell -ExecutionPolicy Bypass -File .\prototype\start.ps1
 ```
 
@@ -38,13 +41,14 @@ Open [the V5 notebook](research/CODA_TB_V5_Research.ipynb) with a compatible Pyt
 ## Checks
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -v
-node prototype/tests/e2e.cjs
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -q
+python prototype/tests/make_camera_fixture.py
 node prototype/tests/design.cjs
+node prototype/tests/e2e.cjs
 python tools/check_repository.py
 ```
 
-Browser tests require a running HTTPS server, Chrome, Playwright and the local demo fixtures. The synthetic camera fixture tests lifecycle and signal handling; it does not validate pulse accuracy on people.
+Run `design.cjs` against `server.py --ui-only` (HTTP 8765) and `e2e.cjs` against the normal server (HTTPS 8443 with `-Phone`, or set `BASE_URL` for local HTTP). Browser model checks need Chrome, Playwright and an authorized local cough fixture. Synthetic camera footage only tests device mechanics, not pulse accuracy on people.
 
 ## GitHub preparation
 
@@ -52,4 +56,4 @@ The local repository uses `main`. Before a commit, run `python tools/check_repos
 
 ## Limitations
 
-This is an initial research screening. A positive result does not confirm TB and a negative result cannot rule it out. Clinical assessment and appropriate testing remain necessary. Camera pulse estimates have not been validated against a reference device. The app threshold is 18.18/100; its calibration tradeoff is documented in [the current UI notes](prototype/UI_REVISION_2.md).
+Both results advise consultation with a doctor/Puskesmas. The saved `sensitivity90` threshold prioritizes sensitivity at the cost of false positives; the exported model is fold-zero research, not a validated medical device. Energy-based cough segmentation, phone audio and camera pulse have not been validated against training-data acquisition. A score is not a TB probability. See [prototype setup and limitations](prototype/README.md).

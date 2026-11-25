@@ -1,44 +1,44 @@
 # TBCatch prototype
 
-Buildless HTML/CSS/JS with a Python standard-library HTTP server. The phone measures pulse locally; cough audio is analyzed on the laptop by frozen BEATs and two fixed CatBoost candidates. This is an investigational prototype, not the V5 selected TabPFN model or a clinically validated diagnostic app.
+Buildless HTML/CSS/JS with a Python standard-library server. The four-panel interface comes from the authorized [TBCatch reference UI](../THIRD_PARTY_NOTICES.md). In normal mode, one confirmed cough recording (3–5 coughs), a measured pulse, and the full 15-field questionnaire are submitted once. The app uses the trusted fold-zero `full_blend_equal` export: BEATs embeddings and a clinical CatBoost blend. No score is a TB probability or a diagnosis.
 
-## Existing laptop
+## Start
 
 From the project root:
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File .\prototype\start.ps1 -UiOnly
 powershell -ExecutionPolicy Bypass -File .\prototype\start.ps1
-# Phone access over local HTTPS:
 powershell -ExecutionPolicy Bypass -File .\prototype\start.ps1 -Phone
 ```
 
-The model interpreter defaults to `.venv/Scripts/python.exe`; override with `-PythonExe` when needed. The HTTPS certificate helper uses `python` on PATH, with cryptography installed. Existing certificates in `prototype/.local/` are reused. Open http://localhost:8765 on the laptop. Use the HTTPS LAN address printed by the helper on a phone connected to the same network. Self-signed certificate acceptance and browser permissions may be necessary. Do not publish this local standard-library server directly to the internet.
+`-UiOnly` serves visual previews without importing ML libraries. `/api/demo` and `/api/analyze` return 503; example results are explicitly fictional and never sent to inference. Normal mode loads only the private pre-exported bundle, not a trainer. Open http://localhost:8765 on the laptop. For a phone, use the HTTPS LAN address printed by the certificate helper on the same trusted network; accept the local self-signed certificate and grant camera/microphone permissions as needed. The server is not for internet exposure.
 
-If Windows Firewall blocks phone access, run `prototype/allow_phone_access.ps1` manually as Administrator. It permits TCP 8443 from LocalSubnet, without disabling the firewall. The legacy rule ID `NapasMvpHttpsLocal` is retained to avoid duplicates. To revoke it: `Remove-NetFirewallRule -Name 'NapasMvpHttpsLocal'`.
+If Windows Firewall blocks phone access, run `prototype/allow_phone_access.ps1` manually as Administrator. It permits TCP 8443 from LocalSubnet. Revoke it with `Remove-NetFirewallRule -Name 'NapasMvpHttpsLocal'`.
 
-## Clean clone prerequisites
+## Clean clone requirements
 
-No model, dataset, demo recording, private certificate, Python environment or test output is included in Git.
-
-1. Create a Python 3.11 environment and install a matching torch 2.6.0 / torchaudio pair for the target platform, then `pip install -r prototype/requirements.txt`. Research/training dependencies are separate; see `research/README.md`.
-2. Restore authorized pretrained assets under `research/pretrained/v5/` and verify `research/assets_v5.json`. `research/prepare_v5_assets.py` can fetch the pinned resources; review the URLs, access conditions and license terms first. It is not run automatically by the app.
-3. Restore the trusted fitted `prototype/models/bundle.joblib` matching `prototype/models/manifest.json`. It remains available locally on this laptop. Do not load untrusted pickle/joblib files. Alternatively, an authorized V5 return archive at `.local/artifacts/experiment_v5_001_RETURN.zip` allows `prototype/prepare_models.py` to fit the same fixed MVP candidates; this preparation is not the original nested-CV training.
-4. Restore `prototype/demo.json` and `prototype/tests/cough_example.wav` only where their data-use terms permit. `prototype/prepare_demo.py` rebuilds these local fixtures from authorized `data/` and `research/model_bank_v5/` inputs; it contains no embedded patient audio.
-5. For HTTPS, install cryptography in the Python on PATH and use `start.ps1 -Phone` to create local certificates. Never commit the generated keys.
+1. Python 3.11, a matching torch/torchaudio pair, and `pip install -r prototype/requirements.txt`. Preview mode itself needs only Python's standard library.
+2. The authorized BEATs checkpoint at `research/pretrained/v5/BEATs_iter3_plus_AS2M.pt`; `research/assets_v5.json` pins its hash and the vendored encoder source. TabPFN assets are not required for this app.
+3. The trusted private export under `research/.local/models/active_full/`: `bundle.joblib`, `bundle.sha256` and `manifest.json`. It is ignored in Git. SHA-256 must match both records and the feature contract before `joblib.load`; never load an untrusted artifact. No V5 fallback or automatic fitting.
+4. An authorized local CODA dataset for demo/test fixtures. `python prototype/prepare_demo.py` reads fold metadata from `research/runs/full_audio_clinical_004/nested_splits.json`, cough audio from `data/`, and a separately sourced Welltory PPG file under `research/heart_rate_resources/data/welltory/data/subject_01/PPG.csv` (CC0). Demo pulse and cough are unpaired; all clinical answers are fictional. Missing inputs mean demo unavailable, not fabricated measurements. Generated `demo.json` and WAV files remain ignored.
+5. For HTTPS, cryptography in the Python on PATH to create local certificates; never commit generated keys.
 
 ## Checks
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -q
 python prototype/tests/make_camera_fixture.py
-node prototype/tests/e2e.cjs
-node prototype/tests/design.cjs
+$env:BASE_URL = 'http://localhost:8765'; node prototype/tests/design.cjs   # UI-only server
+$env:BASE_URL = 'https://localhost:8443'; node prototype/tests/e2e.cjs      # normal -Phone server
 ```
 
-Playwright and Chrome must be installed. Browser test scripts use local Playwright if available, with this laptop's bundled runtime as fallback. Tests expect the HTTPS app on localhost:8443 (override BASE_URL). Real cough fixtures/demo data are local prerequisites; the camera Y4M is generated synthetically. Simulated 72 BPM footage checks the acquisition path, not accuracy on people.
+Chrome and Playwright are needed for browser checks. `e2e.cjs` requires an authorized local `prototype/tests/cough_example.wav`, the generated `prototype/test-results/synthetic-72bpm.y4m`, and a ready private model. The Python tests include the same-embedding raw/calibrated parity check when the artifact is present; without it, parity is reported as unavailable. Generated camera footage checks acquisition mechanics only.
 
-## Privacy, result interpretation and design
+## Inputs, interpretation, and limits
 
-Raw audio and questionnaire answers are not written to files. Up to four audio embeddings stay in server memory; session data is not stored in localStorage. Explicit summary downloads include the screening result and follow-up guidance, without the audio payload. The demo combines unrelated cough and pulse samples with fictional answers and is labelled throughout. Same-origin/token/host checks and input/quality validation remain active. There is no account authentication; only use a trusted local test network.
+The questionnaire asks for age, sex at birth, current cough duration, previous TB and type, blood in cough/weight loss/fever/night sweats in the past 30 days, tobacco/vaping in the past 7 days, and measured height/weight/temperature (or explicit unknown). Previous TB can be pulmonary and extrapulmonary together, or unknown alone. Pulse alone supplies `heart_rate`; unknown measurements become missing values, never zero. The selected `sensitivity90` threshold is saved with the model and may produce false positives. The actual fold-zero model was trained on proper-train records only, not the full cohort; functional parity does not establish clinical accuracy or phone-to-CODA equivalence.
 
-App-only final threshold: 18.18/100. Initial questionnaire gate: zero, so all initial checks request the questionnaire. A positive result does not confirm TB; a negative result cannot rule it out. The camera has not been validated against a reference pulse device. See [UI revision and follow-up guidance](UI_REVISION_2.md), [asset prompts](illustration_revision_v2.json), and the aggregate threshold audit in `models/app_threshold_audit.json`.
+Positive and negative results both advise consultation with a doctor/Puskesmas. WHO [TB screening guidance](https://www.who.int/news-room/questions-and-answers/item/systematic-screening-for-tb) explains follow-up; WHO does not endorse this prototype. Energy-based windows are not a validated cough detector. Camera pulse accuracy and phone recordings have not been validated against the research acquisition path.
+
+The local server does not write audio or questionnaire answers to files; at most four audio embeddings live in server memory. The page does not use localStorage. Downloaded summaries omit audio. Same-origin/token/host checks and input-quality bounds remain active, but there is no user-account authentication: use a trusted local network.
