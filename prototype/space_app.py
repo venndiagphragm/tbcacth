@@ -1,6 +1,6 @@
 """Hosted TBCatch API for a Hugging Face Gradio Space."""
 from pathlib import Path
-import json,os,secrets,threading
+import json,os,secrets
 from urllib.parse import urlsplit
 os.environ['GRADIO_SSR_MODE']='False'
 
@@ -104,7 +104,7 @@ def create_app(predictor=None,public_origin=None,proxy_key=None,demo_path=None):
     if managed:
         from prototype.inference import Predictor
         predictor=Predictor(device='cuda' if os.environ.get('SPACES_ZERO_GPU') else 'cpu')
-        _PREDICTOR=predictor;threading.Thread(target=predictor.initialize,daemon=True).start()
+        _PREDICTOR=predictor;predictor.initialize()
     api=create_api(predictor,public_origin,proxy_key,demo_path,gpu_analyze if managed else predictor.analyze)
     with gr.Blocks(title='TBCatch Research API') as status_page:
         gr.Markdown('# TBCatch Research API\nBackend inference untuk frontend TBCatch. Gunakan aplikasi pada domain Vercel yang dikonfigurasi.')
