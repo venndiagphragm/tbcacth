@@ -1,0 +1,40 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "prototype/static",
+  "routes": [
+    {
+      "src": "/api/(health|demo|analyze)$",
+      "dest": "${HF_SPACE_URL}/api/$1",
+      "env": ["HF_SPACE_URL"],
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-tbcatch-proxy-key" },
+          "args": "$TBCATCH_PROXY_KEY",
+          "env": ["TBCATCH_PROXY_KEY"]
+        }
+      ]
+    },
+    {
+      "src": "/(.*)",
+      "headers": {
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "Permissions-Policy": "camera=(self), microphone=(self)",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      },
+      "continue": true
+    },
+    { "handle": "filesystem" }
+  ],
+  "headers": [
+    {
+      "source": "/api/:path*",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "0" }
+      ]
+    }
+  ]
+}

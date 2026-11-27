@@ -2,6 +2,7 @@
 /*
 !/.gitignore
 !/.gitattributes
+!/vercel.json
 !/README.md
 !/THIRD_PARTY_NOTICES.md
 !/research/

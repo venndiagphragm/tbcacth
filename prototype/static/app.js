@@ -4,6 +4,10 @@ let pulse=null,audio=null,result=null,modelReady=false,busy=false,uiPreview=fals
 let ppg=null,pulseTimer=null,pulseAbort=null,pulseStarted=0,goodWindows=[],waveValues=[],pulseAttempt=0;
 let recorder=null,micStream=null,recordTimer=null,recordStarted=0,recordAttempt=0,previewUrl=null,audioAttempt=0;
 const apiKey=document.querySelector('meta[name="api-key"]').content;
+const hosted=apiKey==='__API_TOKEN__';
+const apiHeaders=headers=>hosted?headers:{...headers,'X-MVP-Key':apiKey};
+let checkEntry=0,hostedHealthTimer=null;
+document.querySelector('[data-hosted]').hidden=!hosted;
 const qualityText={no_finger:'Tutup kamera belakang dengan ujung jari. Layar menghadapmu.',settling:'Tahan jari sampai sinyal stabil.',collecting:'Mengumpulkan sinyal. Tetap diam.',saturated:'Terlalu terang. Sesuaikan posisi jari perlahan.',weak_pulse:'Sinyal belum terbaca. Periksa posisi jari dan pencahayaan.',motion:'Usahakan tangan tetap diam.',irregular:'Sinyal belum stabil. Istirahat dan coba kembali.',morphology:'Sesuaikan posisi jari perlahan.',fft_disagree:'Pembacaan belum konsisten. Tetap diam.',double_count:'Pembacaan belum konsisten. Tetap diam.',missed_beats:'Pembacaan belum konsisten. Tetap diam.'};
 
 function error(id,message=''){ $(id).textContent=message;$(id).hidden=!message; }
@@ -22,7 +26,7 @@ function go(step){
   document.querySelectorAll('[data-step]').forEach((b,i)=>{b.classList.toggle('active',i===index);b.classList.toggle('done',i<index);b.setAttribute('aria-current',i===index?'step':'false');});
   window.scrollTo({top:0,behavior:'instant'});const heading=$(step+'-panel').querySelector('h2');heading.tabIndex=-1;heading.focus({preventScroll:true});
 }
-function showHome(){if(busy)return;stopPulse();cancelRecording();$('landing').hidden=false;$('check').hidden=true;document.body.classList.remove('screening');}
+function showHome(){if(busy)return;checkEntry++;stopPulse();cancelRecording();$('landing').hidden=false;$('check').hidden=true;document.body.classList.remove('screening');}
 function update(){
   $('analyze-button').disabled=busy||!pulse||!audio||!$('cough-confirm').checked;
   $('demo-button').disabled=busy||uiPreview;
@@ -162,15 +166,15 @@ async function analyze(){
   const payload={stage:'questionnaire',pulse,audio:audio.data,audio_source:audio.source,clinical};
   setBusy(true);error('audio-error');error('result-error');
   try{
-    const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json','X-MVP-Key':apiKey},body:JSON.stringify(payload)});
-    const d=await r.json();if(!r.ok)throw new Error(d.error||'Analisis belum selesai. Silakan coba kembali.');showResult(d);
+    const r=await fetch('/api/analyze',{method:'POST',headers:apiHeaders({'Content-Type':'application/json'}),body:JSON.stringify(payload)});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Server tidak mengembalikan respons analisis yang dapat dibaca. Coba kembali.');showResult(d);
   }catch(e){error('result-error',e.message==='Failed to fetch'?'Koneksi terputus. Periksa server proyek dan coba kembali.':e.message);}
   finally{setBusy(false);}
 }
 async function demo(){
-  if(busy)return;stopPulse();cancelRecording();error('pulse-error');error('audio-error');setBusy(true);
+  if(busy)return;stopPulse();cancelRecording();error('pulse-error');error('audio-error');setBusy(true);let destination='pulse';
   try{
-    const r=await fetch('/api/demo');if(!r.ok)throw new Error('Data demo tidak tersedia.');const d=await r.json();const engine=new PPG.PpgEngine({respiration:false});let windows=[];
+    const r=await fetch('/api/demo');if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||'Data demo tidak tersedia.');}const d=await r.json();const engine=new PPG.PpgEngine({respiration:false});let windows=[];
     for(const [t,red,green,blue] of d.ppg_samples){const v=engine.push({t,r:red,g:green,b:blue});drawWave(v.waveform);if(v.window){if(v.window.quality.good)windows.push(v.window.heartRate);else windows=[];}}
     if(windows.length<3)throw new Error('The demo signal did not pass the quality check.');const latest=windows.slice(-3).sort((a,b)=>a-b);if(latest[2]-latest[0]>8)throw new Error('Demo readings are not consistent.');
     acceptPulse({bpm:latest[1],source:'demo',quality_passed:true,capture_seconds:d.ppg_samples.at(-1)[0],good_windows:windows.length});$('pulse-progress').value=30;$('pulse-guidance').textContent='Pulse was calculated from a demo PPG recording, not your camera.';
@@ -180,14 +184,24 @@ async function demo(){
       else if(name.startsWith('tb_prior_'))formType(name).checked=value===1;
       else {const control=$('questionnaire').elements.namedItem(name);if(control instanceof RadioNodeList)control.value=String(value);else control.value=String(value);}
     }
-    syncClinical();
-    $('cough-confirm').checked=true;go('audio');
-  }catch(e){error('pulse-error',e.message);go('pulse');}finally{setBusy(false);}
+    syncClinical();$('cough-confirm').checked=true;destination='audio';
+  }catch(e){error('pulse-error',e.message);}
+  finally{setBusy(false);go(destination);}
 }
 function reset(){if(busy)return;stopPulse();cancelRecording();simulated=false;pulse=null;clearAudio();$('pulse-panel').querySelector('details').open=false;$('bpm').textContent='—';$('pulse-tag').textContent='Belum diukur';$('pulse-tag').classList.remove('success');$('audio-upload').value='';$('record-time').textContent='Siap merekam';$('pulse-guidance').textContent='Minimal 30 detik. Tunggu sampai sinyal stabil.';$('pulse-progress').value=0;$('manual-bpm').value='';$('questionnaire').reset();syncClinical();waveValues=[];drawWave();for(const id of ['pulse-error','audio-error','result-error'])error(id);update();go('pulse');}
 async function health(){
   try{const r=await fetch('/api/health');if(!r.ok)throw Error();const d=await r.json();modelReady=d.ready;uiPreview=d.ui_only===true;const el=$('server-status');el.replaceChildren();const dot=document.createElement('span');dot.className='status-dot';el.append(dot,document.createTextNode(d.ui_only?'Pratinjau tampilan · model tidak digunakan':d.ready?'Siap untuk pemeriksaan':d.error?'Model belum tersedia':'Menyiapkan model…'));el.classList.toggle('ready',d.ready);el.classList.toggle('failed',!!d.error);}
-  catch{modelReady=false;$('server-status').textContent='Koneksi terputus. Periksa server proyek.';}update();
+  catch{$('server-status').textContent='Koneksi terputus. Periksa server proyek.';modelReady=false;}update();
+}
+async function enterCheck(){
+  if(busy)return;
+  if(!hosted){go(currentStep);return;}
+  const attempt=++checkEntry,notice=$('cloud-status');notice.hidden=true;
+  try{
+    const r=await fetch('/api/health');if(!r.ok)throw Error();const d=await r.json();
+    if(attempt!==checkEntry)return;
+    go(currentStep);health();if(!hostedHealthTimer)hostedHealthTimer=setInterval(health,4000);
+  }catch{if(attempt===checkEntry){notice.hidden=false;notice.textContent='Layanan pemeriksaan tidak dapat dijangkau. Coba kembali nanti.';}}
 }
 document.querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.step)));
 $('start-pulse').addEventListener('click',startPulse);$('stop-pulse').addEventListener('click',()=>{stopPulse();$('bpm').textContent='—';$('pulse-tag').textContent='Dihentikan';$('pulse-guidance').textContent='Pengukuran dihentikan. Mulai kembali untuk melanjutkan.';});
@@ -200,7 +214,7 @@ $('questionnaire').addEventListener('input',e=>{if(e.target.id.endsWith('-unknow
 $('demo-button').addEventListener('click',demo);$('reset-button').addEventListener('click',reset);$('new-check').addEventListener('click',reset);
 $('download-result').addEventListener('click',()=>{if(!result)return;const data={...result,pulse,created_at:new Date().toISOString(),notice:result.simulation?'SIMULASI UI: data fiktif, bukan hasil pemeriksaan.':'Ringkasan prototipe riset. Bukan diagnosis.'};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=result.simulation?'tbcatch-SIMULASI-UI.json':'tbcatch-ringkasan.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ppg){stopPulse();$('bpm').textContent='—';$('pulse-tag').textContent='Dihentikan';$('pulse-guidance').textContent='Pengukuran terhenti saat halaman tidak aktif. Mulai kembali untuk melanjutkan.';}if(document.hidden&&micStream){cancelRecording();error('audio-error','Rekaman terhenti saat halaman tidak aktif. Rekam kembali untuk melanjutkan.');}});
-window.addEventListener('pagehide',()=>{stopPulse();cancelRecording();});drawWave();update();health();setInterval(health,4000);
+window.addEventListener('pagehide',()=>{stopPulse();cancelRecording();});drawWave();update();if(!hosted){health();setInterval(health,4000);}
 
 function simulationResult(negative){return {stage:'questionnaire',simulation:true,demo:true,category:negative?'research_screening_negative':'research_screening_positive',score:negative?.08:.32,threshold:.2,audio_seconds:8,elapsed_seconds:0};}
 function seedPreview(){
@@ -222,13 +236,13 @@ document.querySelectorAll('[data-preview]').forEach(b=>b.addEventListener('click
   if(kind==='empty'){audio=null;$('cough-confirm').checked=false;error('audio-error','CONTOH: rekaman terlalu pelan atau kosong. Rekam kembali lebih dekat ke mikrofon.');}update();
 }));
 $('back-step').addEventListener('click',()=>{if(busy)return;const steps=['pulse','audio','questionnaire','result'];const index=steps.indexOf(currentStep);if(index===0){location.hash='hero';showHome();}else go(steps[index-1]);});
-document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{if(busy){e.preventDefault();return;}if(a.hash==='#check'){e.preventDefault();go(currentStep);}else showHome();}));
-window.addEventListener('hashchange',()=>{if(location.hash==='#check')go(currentStep);else showHome();});
+document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{if(busy){e.preventDefault();return;}if(a.hash==='#check'){e.preventDefault();enterCheck();}else showHome();}));
+window.addEventListener('hashchange',()=>{if(location.hash==='#check')enterCheck();else showHome();});
 for(const select of [...$('questionnaire').querySelectorAll('select')]){
   if(select.name==='sex')continue;const parent=select.parentElement,fieldset=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=parent.childNodes[0].textContent;fieldset.append(legend);const choices=document.createElement('div');choices.className='choices';
   for(const [value,text] of [['0','Tidak'],['1','Ya']]){const label=document.createElement('label'),input=document.createElement('input'),span=document.createElement('span');input.type='radio';input.name=select.name;input.value=value;input.required=true;span.textContent=text;label.append(input,span);choices.append(label);}fieldset.append(choices);parent.replaceWith(fieldset);
 }
-if(location.hash==='#check')go('pulse');
+if(location.hash==='#check')enterCheck();
 const subtypeNames=['tb_prior_Pul','tb_prior_Extrapul','tb_prior_Unknown'];
 function formType(name){return $('prior-types').elements.namedItem(name);}
 function syncClinical(changed){

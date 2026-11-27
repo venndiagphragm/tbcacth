@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 let pw;try{pw=require('playwright');}catch{pw=require(path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));}
 const BASE=process.env.BASE_URL||'https://localhost:8443';
+const hosted=process.env.TBCATCH_E2E_HOSTED==='1';
 const OUT=path.resolve(__dirname,'../test-results'),fixture=path.join(__dirname,'cough_example.wav'),cameraFixture=path.join(OUT,'synthetic-72bpm.y4m');
 fs.mkdirSync(OUT,{recursive:true});
 if(!fs.existsSync(fixture))throw Error(`Authorized local cough fixture unavailable: ${fixture}. Restore it with prototype/prepare_demo.py.`);
@@ -10,12 +11,22 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
 (async()=>{
  const browser=await pw.chromium.launch({channel:'chrome',headless:true,args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream',`--use-file-for-fake-video-capture=${cameraFixture}`]});
- const context=await browser.newContext({ignoreHTTPSErrors:true,acceptDownloads:true,viewport:{width:390,height:844}});
+ const context=await browser.newContext({ignoreHTTPSErrors:!hosted,acceptDownloads:true,viewport:{width:390,height:844}});
  const page=await context.newPage(),errors=[];let requests=0;
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',r=>{if(r.url().endsWith('/api/analyze'))requests++;});
  try{
-  await page.goto(BASE+'/#check');
+  await page.goto(BASE);
+  const token=await page.locator('meta[name="api-key"]').getAttribute('content');
+  assert.equal(token==='__API_TOKEN__',hosted,'Hosted mode must use the unmodified static token placeholder');
+  if(hosted){
+   const anonymous=await pw.request.newContext();
+   assert.equal((await anonymous.get(BASE+'/api/health')).status(),200);
+   assert.equal((await anonymous.get(BASE+'/api/demo')).status(),200);
+   await anonymous.dispose();
+   await page.goto(BASE+'/#check');
+   assert(page.url().startsWith(BASE+'/#check'),'A public visitor must enter without an access-code redirect');
+  }else await page.goto(BASE+'/#check');
   const begun=Date.now();while(true){
    const state=await (await context.request.get(BASE+'/api/health')).json();
    if(state.error)throw Error(`Model unavailable: ${state.error}`);
@@ -23,7 +34,21 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    if(Date.now()-begun>120000)throw Error('Model unavailable after readiness timeout');
    await wait(1000);
   }
+  await page.locator('#demo-button').click();
+  await page.waitForFunction(()=>!document.querySelector('#audio-preview').hidden);
+  assert(await page.locator('#demo-banner').isVisible());
+  assert.match(await page.locator('#audio-preview').getAttribute('src'),/^blob:/);
+  await page.locator('#analyze-button').click();
+  assert(await page.locator('#questionnaire-panel').isVisible());
+  assert.equal(requests,0,'Opening the demo must not analyze before explicit submission');
+  assert.equal(await page.locator('#age').inputValue(),'35');
+  const demoResponse=page.waitForResponse(r=>r.url().endsWith('/api/analyze'),{timeout:180000});
+  await page.locator('#questionnaire-button').click();
+  const demoResult=await (await demoResponse).json();
+  assert.equal(demoResult.demo,true);
+  await page.locator('#new-check').click();
   await page.locator('.manual summary').click();
+  requests=0;
   await page.locator('#manual-bpm').fill('78');
   await page.locator('#use-manual').click();
   await page.locator('#next-audio').click();
@@ -61,14 +86,16 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   assert.equal(result.category,result.score>=result.threshold?'research_screening_positive':'research_screening_negative');
   assert.match(await page.locator('.next-step').innerText(),/dokter\/Puskesmas/);
   assert.equal(await page.locator('.result-details').evaluate(e=>e.open),false);
-  const token=await page.locator('meta[name="api-key"]').getAttribute('content');
-  const headers={Origin:BASE,'X-MVP-Key':token};
+  const headers=hosted?{Origin:BASE}:{Origin:BASE,'X-MVP-Key':token};
   const repeat=await context.request.post(BASE+'/api/analyze',{headers,data:body,timeout:180000});
   assert.equal(repeat.status(),200);
   const repeated=await repeat.json();assert.equal(repeated.raw_score,result.raw_score);assert.equal(repeated.score,result.score);
   const download=page.waitForEvent('download');await page.locator('#download-result').click();
   const file=await download,save=path.join(OUT,'model-summary.json');await file.saveAs(save);
   const summary=JSON.parse(fs.readFileSync(save));assert(!('audio' in summary));assert.equal(summary.candidate,'full_blend_equal');
+  const scores={raw_score:result.raw_score,score:result.score,threshold:result.threshold,category:result.category,model_version:result.model_version};
+  if(hosted){const local=JSON.parse(fs.readFileSync(path.join(OUT,'local-model-summary.json')));assert.equal(scores.model_version,local.model_version);assert.equal(scores.category,local.category);for(const field of ['raw_score','score','threshold'])assert(Math.abs(scores[field]-local[field])<=1e-5,`${field} differs from local model`);}
+  else fs.writeFileSync(path.join(OUT,'local-model-summary.json'),JSON.stringify(scores));
   await page.locator('[data-step="questionnaire"]').click();
   await page.locator('#age').fill('36');
   assert(await page.locator('#download-result').evaluate(e=>e.hidden),'Editing answers must invalidate old result');
@@ -76,8 +103,15 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   incoming=page.waitForResponse(r=>r.url().endsWith('/api/analyze'),{timeout:180000});
   await page.locator('#questionnaire-button').click();
   assert.equal((await (await incoming).json()).score,result.score);
-  assert.equal((await context.request.post(BASE+'/api/analyze',{headers:{Origin:BASE},data:{}})).status(),403);
-  assert.equal((await context.request.post(BASE+'/api/analyze',{headers:{...headers,Origin:'https://other.invalid'},data:{}})).status(),403);
+  if(hosted){
+   const anonymous=await pw.request.newContext();
+   assert.equal((await anonymous.post(BASE+'/api/analyze',{headers:{Origin:BASE},data:{}})).status(),400);
+   await anonymous.dispose();
+   assert.equal((await context.request.post(BASE+'/api/analyze',{headers:{...headers,Origin:'https://other.invalid'},data:{}})).status(),403);
+  }else{
+   assert.equal((await context.request.post(BASE+'/api/analyze',{headers:{Origin:BASE},data:{}})).status(),403);
+   assert.equal((await context.request.post(BASE+'/api/analyze',{headers:{...headers,Origin:'https://other.invalid'},data:{}})).status(),403);
+  }
   assert.equal((await context.request.post(BASE+'/api/analyze',{headers,data:{...body,stage:'initial'}})).status(),400);
   assert.equal((await context.request.post(BASE+'/api/analyze',{headers,data:{...body,clinical:{...body.clinical,tb_prior:1}}})).status(),400);
   assert.equal((await context.request.post(BASE+'/api/analyze',{headers,data:{...body,clinical:{...body.clinical,sex:true}}})).status(),400);

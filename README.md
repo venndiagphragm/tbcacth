@@ -36,6 +36,11 @@ powershell -ExecutionPolicy Bypass -File .\prototype\start.ps1 -Phone
 
 Keep the phone and laptop on the same network and use the HTTPS LAN address printed by the certificate helper. The self-signed certificate warning is expected for this local prototype. See [prototype setup](prototype/README.md) for permissions, firewall scope and clean-clone prerequisites.
 
+## Deploy
+
+Backend hosted menggunakan Hugging Face Gradio Space. Frontend dapat di-import langsung dari repository GitHub ke Vercel; konfigurasi berada di `vercel.json`. Lihat [panduan deployment](prototype/README.md#hosted-deployment).
+
+
 ## Research
 
 Open [the V5 notebook](research/CODA_TB_V5_Research.ipynb) with a compatible Python 3.11 GPU environment. The notebook resolves `research/` and `data/` from the new layout. It defaults to full training; use `MODE="preflight"` for local checks. Do not run full GPU training on this laptop. See [research setup](research/README.md).

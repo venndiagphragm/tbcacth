@@ -1,7 +1,7 @@
-"""A local-only, buildless research MVP using the existing Python environment."""
+"""Local buildless TBCatch research prototype server."""
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import argparse,base64,json,mimetypes,secrets,socket,ssl,threading
+import argparse,json,mimetypes,secrets,socket,ssl,threading
 from urllib.parse import urlsplit
 
 HERE=Path(__file__).resolve().parent
@@ -21,20 +21,22 @@ FILES={'/':HERE/'static/index.html','/app.js':HERE/'static/app.js','/style.css':
        '/check.css':HERE/'static/check.css','/vendor/ppg.js':HERE/'static/vendor/ppg.js',
        '/vendor/LICENSE.txt':HERE/'static/vendor/LICENSE.txt'}
 # Enumerate public assets only; model, config, and patient files stay outside this map.
-FILES.update({'/assets/'+f.name:f for f in (HERE/'static/assets').iterdir() if f.is_file()})
+FILES.update({'/assets/'+f.name:f for f in (HERE/'static/assets').glob('*') if f.is_file()})
 
+[...]
 class Handler(BaseHTTPRequestHandler):
     server_version='TBResearchMVP'
     def setup(self):super().setup();self.connection.settimeout(240)
     def log_message(self,fmt,*args):
         # Do not log audio, clinical inputs, or scores.
         if self.path!='/api/health':super().log_message(fmt,*args)
-    def send(self,status,data,kind='application/json; charset=utf-8'):
+    def send(self,status,data,kind='application/json; charset=utf-8',headers=()):
         payload=json.dumps(data,allow_nan=False).encode() if isinstance(data,(dict,list)) else data
         self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(payload)))
         self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','no-referrer');self.send_header('Permissions-Policy','camera=(self), microphone=(self)')
-        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        for name,value in headers:self.send_header(name,value)
         self.end_headers()
         try:self.wfile.write(payload)
         except (BrokenPipeError,ConnectionResetError):pass
@@ -56,7 +58,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404,{'error':'Page not found.'})
     def do_POST(self):
         if urlsplit('//'+self.headers.get('Host','')).hostname not in ALLOWED_HOSTS:return self.send(421,{'error':'Server address is not allowed.'})
-        if self.path!='/api/analyze':return self.send(404,{'error':'Endpoint not found.'})
+        path=urlsplit(self.path).path
+        if path!='/api/analyze':return self.send(404,{'error':'Endpoint not found.'})
         origin=self.headers.get('Origin');scheme='https' if isinstance(self.connection,ssl.SSLSocket) else 'http'
         if self.headers.get('X-MVP-Key')!=TOKEN or origin!=f'{scheme}://{self.headers.get("Host")}':return self.send(403,{'error':'Request rejected. Reopen the app page.'})
         if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send(415,{'error':'Request format must be JSON.'})
