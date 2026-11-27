@@ -2,6 +2,7 @@
 from pathlib import Path
 import json,os,secrets,threading
 from urllib.parse import urlsplit
+os.environ.setdefault('GRADIO_SSR_MODE','False')
 
 import gradio as gr
 try:
