@@ -4,7 +4,6 @@ import json,os,secrets,threading
 from urllib.parse import urlsplit
 os.environ['GRADIO_SSR_MODE']='False'
 
-import gradio as gr
 try:
     import spaces
 except ModuleNotFoundError:
@@ -13,6 +12,7 @@ except ModuleNotFoundError:
         def GPU(function=None,**_):
             return function if function is not None else lambda decorated:decorated
     spaces=_Spaces()
+import gradio as gr
 from fastapi import FastAPI,Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
