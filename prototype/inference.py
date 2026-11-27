@@ -98,14 +98,14 @@ def validate_clinical(values):
     return result
 
 class Predictor:
-    def __init__(self,bundle_dir=None):
+    def __init__(self,bundle_dir=None,device='cpu'):
         self.phase='Menyiapkan model lokal';self.error=None;self.ready=False
         self.lock=threading.Lock();self.bundle_dir=Path(bundle_dir) if bundle_dir else PACKAGE/'.local/models/active_full'
-        self.bundle=None;self.manifest=None;self.net=None;self.cache={}
+        self.bundle=None;self.manifest=None;self.net=None;self.cache={};self.device=device
 
     def status(self):return dict(ready=self.ready,phase=self.phase,error=self.error,
-        model='BEATs + clinical CatBoost blend · fold-zero research',inference='CPU, satu peserta per prediksi',
-        clinical_validation=False)
+        model='BEATs + clinical CatBoost blend · fold-zero research',
+        inference=('ZeroGPU' if self.device=='cuda' else 'CPU')+', satu peserta per prediksi',clinical_validation=False)
 
     def initialize(self):
         self.ready=False
@@ -138,7 +138,7 @@ class Predictor:
             self.phase='Memeriksa aset BEATs';features.verify_assets(PACKAGE,{
                 'src/vendor_beats/BEATs.py','src/vendor_beats/backbone.py',
                 'src/vendor_beats/modules.py','src/vendor_beats/LICENSE',self.cfg['beats_checkpoint']})
-            self.phase='Memuat encoder audio';self.net=features.load_beats(self.cfg,'cpu')
+            self.phase='Memuat encoder audio';self.net=features.load_beats(self.cfg,self.device)
             self.bundle=bundle;self.manifest=manifest
             self.phase='Model riset siap';self.error=None;self.ready=True
         except Exception:
@@ -166,7 +166,7 @@ class Predictor:
         if key in self.cache:bag,seconds,nclips=self.cache[key]
         else:
             clips,seconds=segment_audio(x,sr)
-            bag=features.embed_batch(self.net,clips,self.cfg,'cpu');nclips=len(clips)
+            bag=features.embed_batch(self.net,clips,self.cfg,self.device);nclips=len(clips)
             if len(self.cache)>=4:self.cache.pop(next(iter(self.cache)))
             self.cache[key]=(bag,seconds,nclips)
         raw,score=self.score(self.table(bag,bpm,clinical))
@@ -180,4 +180,4 @@ class Predictor:
             guidance=screening_guidance(flagged),
             demo=source=='demo' or request.get('audio_source')=='demo',pulse_source=source,
             audio_seconds=round(seconds,2),audio_windows=nclips,elapsed_seconds=round(time.perf_counter()-started,2),
-            inference='CPU pointwise',validated_for_clinical_use=False)
+            inference=('ZeroGPU' if self.device=='cuda' else 'CPU')+' pointwise',validated_for_clinical_use=False)

@@ -26,7 +26,7 @@ If Windows Firewall blocks phone access, run `prototype/allow_phone_access.ps1` 
 
 ## Hosted deployment
 
-Hugging Face menjalankan backend sebagai Gradio Space ZeroGPU; inferensi tetap memakai CPU, sehingga tidak meminta alokasi GPU. Vercel menyajikan `prototype/static` langsung dari GitHub menggunakan `/vercel.json`.
+Hugging Face menjalankan backend sebagai Gradio Space dengan alokasi GPU dinamis ZeroGPU. Vercel menyajikan `prototype/static` langsung dari GitHub menggunakan `/vercel.json`.
 
 1. Buat Gradio Space publik dengan hardware `ZeroGPU`. Tambahkan variable `TBCATCH_PUBLIC_ORIGIN=https://<project>.vercel.app` dan secret `TBCATCH_PROXY_KEY`.
 2. Buat satu kunci dengan `python -c "import secrets; print(secrets.token_urlsafe(32))"` dan gunakan nilai yang sama di Hugging Face serta Vercel.

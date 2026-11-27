@@ -4,12 +4,29 @@ import json,os,secrets,threading
 from urllib.parse import urlsplit
 
 import gradio as gr
+try:
+    import spaces
+except ModuleNotFoundError:
+    class _Spaces:
+        @staticmethod
+        def GPU(function=None,**_):
+            return function if function is not None else lambda decorated:decorated
+    spaces=_Spaces()
 from fastapi import FastAPI,Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 HERE=Path(__file__).resolve().parent
 MAX_BODY=8_500_000
+_PREDICTOR=None
+
+
+@spaces.GPU(duration=60)
+def gpu_analyze(payload):
+    if _PREDICTOR is None:raise RuntimeError('Model is not initialized.')
+    return _PREDICTOR.analyze(payload)
+
+
 
 
 def cloud_settings():
@@ -26,9 +43,9 @@ def cloud_settings():
     return origin,key
 
 
-def create_api(predictor,public_origin,proxy_key,demo_path=None):
+def create_api(predictor,public_origin,proxy_key,demo_path=None,run_analysis=None):
     api=FastAPI(title='TBCatch Research API',docs_url=None,redoc_url=None,openapi_url=None)
-    demo_path=Path(demo_path or HERE/'demo.json')
+    demo_path=Path(demo_path or HERE/'demo.json');run_analysis=run_analysis or predictor.analyze
 
     def response(status,data):return JSONResponse(data,status_code=status)
     def secure(result):
@@ -69,7 +86,7 @@ def create_api(predictor,public_origin,proxy_key,demo_path=None):
             payload=json.loads(body)
             if not isinstance(payload,dict):raise ValueError('Invalid request.')
             if not predictor.ready:return response(503,{'error':predictor.error or 'The model is loading. Wait for the ready status.'})
-            return await run_in_threadpool(predictor.analyze,payload)
+            return await run_in_threadpool(run_analysis,payload)
         except (ValueError,TypeError,KeyError) as exc:return response(400,{'error':str(exc)})
         except Exception:
             import traceback
@@ -80,11 +97,14 @@ def create_api(predictor,public_origin,proxy_key,demo_path=None):
 
 
 def create_app(predictor=None,public_origin=None,proxy_key=None,demo_path=None):
+    global _PREDICTOR
     if public_origin is None or proxy_key is None:public_origin,proxy_key=cloud_settings()
-    if predictor is None:
+    managed=predictor is None
+    if managed:
         from prototype.inference import Predictor
-        predictor=Predictor();threading.Thread(target=predictor.initialize,daemon=True).start()
-    api=create_api(predictor,public_origin,proxy_key,demo_path)
+        predictor=Predictor(device='cuda' if os.environ.get('SPACES_ZERO_GPU') else 'cpu')
+        _PREDICTOR=predictor;threading.Thread(target=predictor.initialize,daemon=True).start()
+    api=create_api(predictor,public_origin,proxy_key,demo_path,gpu_analyze if managed else predictor.analyze)
     with gr.Blocks(title='TBCatch Research API') as status_page:
         gr.Markdown('# TBCatch Research API\nBackend inference untuk frontend TBCatch. Gunakan aplikasi pada domain Vercel yang dikonfigurasi.')
     return gr.mount_gradio_app(api,status_page,path='/')
