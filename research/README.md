@@ -67,7 +67,7 @@ Runs, checkpoints, caches, model bundles and participant outputs stay local and 
 .venv/Scripts/python.exe research/full_audio_clinical_experiment.py --project-root data --reference-run research/runs/cpu_model_available_data_001 --run-name full_audio_clinical_004
 ```
 
-The runner validates reference hashes and split identity before model fitting. Its design is post-hoc exploratory because earlier outer-test results informed the candidates; it is not an independent confirmation. The strict >0.81 comparison uses the selected full-endpoint raw ROC-AUC mean, not clinical-only or a single fold. The earlier run and audio-only/audio+HR endpoints remain unchanged.
+The runner validates reference hashes and split identity before model fitting. Its design is post-hoc exploratory because earlier outer-test results informed the candidates; it is not an independent confirmation. The strict >0.81 comparison uses the selected full-endpoint raw ROC-AUC mean, not clinical-only or a single fold. The difference from the reference paper is descriptive only: cohorts and splits differ, no cross-study significance test was run, and AUC alone does not establish better screening performance. See the [experiment report](reports/full_audio_clinical_004_report.md) for AUC, UAR, sensitivity and specificity at matched operating policies.
 
 Export the selected fold-zero `full_blend_equal` bundle for local full-input research:
 
@@ -75,10 +75,10 @@ Export the selected fold-zero `full_blend_equal` bundle for local full-input res
 .venv/Scripts/python.exe research/export_full_model.py --run-dir research/runs/full_audio_clinical_004 --output-dir research/.local/models/active_full
 ```
 
-The exporter verifies run metadata, selection, OOF coverage, source checksum, bundle signature and prediction parity, then writes a local manifest. The stable path `research/.local/models/active_full/bundle.joblib` is for research code that accepts all 16 clinical/heart-rate fields plus BEATs features. It is a fold-zero model trained on proper-train participants only, not the cross-validation mean or a clinical deployment model. Existing destinations are never overwritten. The nine-answer web prototype remains on its separate V5 bundle.
+The exporter verifies run metadata, selection, OOF coverage, source checksum, bundle signature and prediction parity, then writes a local manifest. The stable path `research/.local/models/active_full/bundle.joblib` accepts all 16 clinical/heart-rate fields plus BEATs features. It is a fold-zero model trained on proper-train participants only, not the cross-validation mean or a clinical deployment model. Existing destinations are never overwritten.
 
 ## Research vs prototype
 
-V5 compares full clinical, paper-style audio, frozen BEATs, TabPFN/CatBoost/LR, limited ensembles and phone-available inputs, with participant-disjoint nested evaluation and XAI. The lightweight web app in `../prototype/` uses separate fixed BEATs + CatBoost candidates and an app-only threshold. Its results are not the research winner's performance. No external Indonesia validation or physical-phone pulse validation is established.
+V5 compares full clinical, paper-style audio, frozen BEATs, TabPFN/CatBoost/LR, limited ensembles and phone-available inputs, with participant-disjoint nested evaluation and XAI. The web app now uses the private fold-zero `full_blend_equal` export and the full questionnaire with the saved `sensitivity90` threshold. The fold-wise CV mean does not describe this one exported model. No external Indonesia validation, physical-phone audio validation or physical-phone pulse validation is established.
 
 Method and historical context: `V5_README.md`, `V5_XAI_FIX_README.md`. Local original return: `../.local/artifacts/experiment_v5_001_RETURN.zip`. Do not commit individual-level exports, raw audio, fitted models or model caches. Refer to `../THIRD_PARTY_NOTICES.md` for third-party licensing boundaries.

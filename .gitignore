@@ -42,7 +42,8 @@
 /research/model_bank_v5/
 /research/cache_v5/
 /research/runs/
-/research/reports/
+/research/reports/*
+!/research/reports/full_audio_clinical_004_report.md
 /research/heart_rate_resources/data/
 /research/heart_rate_resources/downloads/
 /research/heart_rate_resources/metadata/

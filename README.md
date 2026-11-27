@@ -4,6 +4,8 @@ Research and a local mobile-web prototype for initial TB screening using cough a
 
 The app uses the private fold-zero `full_blend_equal` export from `research/runs/full_audio_clinical_004`: BEATs audio embeddings, 15 clinical fields, measured pulse and a clinical CatBoost blend. This exploratory export is not a full-cohort fit or clinical validation; no cross-validation metric describes an individual app result.
 
+The experiment's numerical comparison with the reference paper is descriptive, not evidence of superior performance: it is post-hoc, uses a different cohort, has no cross-study significance test, and the application runs one fold-zero model rather than the ten-fold evaluation. The [experiment report](research/reports/full_audio_clinical_004_report.md) compares ROC-AUC, UAR, sensitivity and specificity and identifies the source artifact for each number.
+
 ## Structure
 
 ```text
