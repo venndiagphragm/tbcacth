@@ -2,7 +2,7 @@
 title: TBCatch Research API
 sdk: gradio
 sdk_version: 6.32.0
-python_version: 3.11
+python_version: 3.10.13
 app_file: app.py
 ---
 
