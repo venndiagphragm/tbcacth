@@ -6,7 +6,7 @@ let recorder=null,micStream=null,recordTimer=null,recordStarted=0,recordAttempt=
 const apiKey=document.querySelector('meta[name="api-key"]').content;
 const hosted=apiKey==='__API_TOKEN__';
 const apiHeaders=headers=>hosted?headers:{...headers,'X-MVP-Key':apiKey};
-let checkEntry=0,hostedHealthTimer=null;
+let hostedHealthTimer=null;
 document.querySelector('[data-hosted]').hidden=!hosted;
 const qualityText={no_finger:'Tutup kamera belakang dengan ujung jari. Layar menghadapmu.',settling:'Tahan jari sampai sinyal stabil.',collecting:'Mengumpulkan sinyal. Tetap diam.',saturated:'Terlalu terang. Sesuaikan posisi jari perlahan.',weak_pulse:'Sinyal belum terbaca. Periksa posisi jari dan pencahayaan.',motion:'Usahakan tangan tetap diam.',irregular:'Sinyal belum stabil. Istirahat dan coba kembali.',morphology:'Sesuaikan posisi jari perlahan.',fft_disagree:'Pembacaan belum konsisten. Tetap diam.',double_count:'Pembacaan belum konsisten. Tetap diam.',missed_beats:'Pembacaan belum konsisten. Tetap diam.'};
 
@@ -193,15 +193,13 @@ async function health(){
   try{const r=await fetch('/api/health');if(!r.ok)throw Error();const d=await r.json();modelReady=d.ready;uiPreview=d.ui_only===true;const el=$('server-status');el.replaceChildren();const dot=document.createElement('span');dot.className='status-dot';el.append(dot,document.createTextNode(d.ui_only?'Pratinjau tampilan · model tidak digunakan':d.ready?'Siap untuk pemeriksaan':d.error?'Model belum tersedia':'Menyiapkan model…'));el.classList.toggle('ready',d.ready);el.classList.toggle('failed',!!d.error);}
   catch{$('server-status').textContent='Koneksi terputus. Periksa server proyek.';modelReady=false;}update();
 }
-async function enterCheck(){
+function enterCheck(){
   if(busy)return;
-  if(!hosted){go(currentStep);return;}
-  const attempt=++checkEntry,notice=$('cloud-status');notice.hidden=true;
-  try{
-    const r=await fetch('/api/health');if(!r.ok)throw Error();const d=await r.json();
-    if(attempt!==checkEntry)return;
-    go(currentStep);health();if(!hostedHealthTimer)hostedHealthTimer=setInterval(health,4000);
-  }catch{if(attempt===checkEntry){notice.hidden=false;notice.textContent='Layanan pemeriksaan tidak dapat dijangkau. Coba kembali nanti.';}}
+  go(currentStep);
+  if(hosted&&!hostedHealthTimer){
+    health();
+    hostedHealthTimer=setInterval(health,4000);
+  }
 }
 document.querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.step)));
 $('start-pulse').addEventListener('click',startPulse);$('stop-pulse').addEventListener('click',()=>{stopPulse();$('bpm').textContent='—';$('pulse-tag').textContent='Dihentikan';$('pulse-guidance').textContent='Pengukuran dihentikan. Mulai kembali untuk melanjutkan.';});

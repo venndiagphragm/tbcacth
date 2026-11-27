@@ -24,8 +24,11 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    assert.equal((await anonymous.get(BASE+'/api/health')).status(),200);
    assert.equal((await anonymous.get(BASE+'/api/demo')).status(),200);
    await anonymous.dispose();
-   await page.goto(BASE+'/#check');
-   assert(page.url().startsWith(BASE+'/#check'),'A public visitor must enter without an access-code redirect');
+   await page.route('**/api/health',route=>route.fulfill({status:404,contentType:'text/plain',body:'Unavailable'}));
+   await page.locator('.hero-foot a[href="#check"]').click();
+   await page.waitForFunction(()=>!document.querySelector('#check').hidden);
+   await page.unroute('**/api/health');
+   assert(page.url().startsWith(BASE+'/#check'),'A public visitor must enter even when health check fails');
   }else await page.goto(BASE+'/#check');
   const begun=Date.now();while(true){
    const state=await (await context.request.get(BASE+'/api/health')).json();
