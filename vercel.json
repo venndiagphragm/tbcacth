@@ -5,8 +5,7 @@
   "routes": [
     {
       "src": "/api/(health|demo|analyze)$",
-      "dest": "${HF_SPACE_URL}/api/$1",
-      "env": ["HF_SPACE_URL"],
+      "dest": "https://veneasek-tbcatch-api.hf.space/api/$1",
       "transforms": [
         {
           "type": "request.headers",

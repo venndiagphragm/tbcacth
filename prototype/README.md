@@ -32,7 +32,7 @@ Hugging Face menjalankan backend sebagai Gradio Space dengan alokasi GPU dinamis
 2. Buat satu kunci dengan `python -c "import secrets; print(secrets.token_urlsafe(32))"` dan gunakan nilai yang sama di Hugging Face serta Vercel.
 3. Stage backend: `python prototype/stage_space.py --out prototype/.local/space-deploy`.
 4. Jika CLI belum tersedia, jalankan `uv tool install huggingface_hub`. Login dengan `hf auth login`, lalu upload: `hf upload <owner/space> prototype/.local/space-deploy . --type space`.
-5. Di Vercel, pilih **Add New → Project**, import repository GitHub ini, pilih Framework Preset `Other`, dan biarkan Root Directory `.`. Tambahkan `HF_SPACE_URL=https://<space>.hf.space` serta `TBCATCH_PROXY_KEY`, lalu deploy.
+5. Di Vercel, pilih **Add New → Project**, import repository GitHub ini, pilih Framework Preset `Other`, dan biarkan Root Directory `.`. Tambahkan `TBCATCH_PROXY_KEY` yang sama dengan secret Space, lalu deploy.
 
 Jika domain Vercel yang terbit berbeda, ubah `TBCATCH_PUBLIC_ORIGIN` di Space agar sama persis, tanpa garis miring akhir. Model dan checkpoint berada dalam folder staging yang diabaikan Git; jangan commit folder tersebut.
 
